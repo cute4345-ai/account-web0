@@ -1,0 +1,7 @@
+(function(g){
+'use strict';
+const reduced=()=>!!g.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+function enter(){const layer=document.createElement('div');layer.className='system-entry';layer.setAttribute('role','status');layer.setAttribute('aria-live','polite');layer.innerHTML='<div class="system-entry-art"><div class="entry-ring"></div><strong>正在進入系統</strong><span>正在載入您的帳戶資料</span></div>';document.body.append(layer);const zoom=!reduced()?layer.querySelector('.system-entry-art').animate?.([{transform:'scale(.8)',opacity:.3},{transform:'scale(1.55)',opacity:1}],{duration:800,easing:'cubic-bezier(.2,.7,.2,1)',fill:'forwards'}):null;return {async reveal(){try{await zoom?.finished;const fade=!reduced()?layer.animate?.([{opacity:1},{opacity:0}],{duration:220,fill:'forwards'}):null;await fade?.finished;}finally{layer.remove?.();}}};}
+function counters(root,previous=[]){const values=[];root.querySelectorAll('.stat-value').forEach((el,i)=>{const value=(el.textContent||'').trim();values.push(value);if(previous[i]===undefined||previous[i]===value||!/^\d+$/.test(value)||reduced())return;el.setAttribute('aria-label',value);el.innerHTML=[...value].map(d=>'<span class="number-slot" aria-hidden="true"><span class="number-reel">'+[...Array(10).keys(),Number(d)].map(n=>'<span>'+n+'</span>').join('')+'</span></span>').join('');});return values;}
+g.WalletUX={enter,counters};
+})(window);

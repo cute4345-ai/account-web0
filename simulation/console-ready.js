@@ -2,16 +2,17 @@
 if(ENTRY==='admin'||ENTRY==='topup'){
  let consoleMode='api';
  const consoleCfg=window.WalletConsoleConfig,consoleApi=new WalletConsole.AdminApi(consoleCfg.apiBase,consoleCfg.adminQueries),consoleFlow=new WalletConsole.KioskFlow(consoleCfg.apiBase);
- let consoleTopupViewKey=null;
+ let consoleTopupViewKey=null,consoleCounterValues=[];
+ let consoleLoginInvalid=false;
  let consoleError='',consoleBusy=false,consoleRows=null,consoleCursor=null,consoleKind='',consoleSearch='',consoleDetail=null,consoleTask=null,consoleRevision=0,consoleBlocked=false,consoleStats=null,consoleReplacementWait=null;
  const consoleMoney=value=>{if(!/^\d+$/.test(String(value)))return '—';const n=BigInt(value);return 'NT$ '+(n/100n).toLocaleString('zh-TW')+'.'+String(n%100n).padStart(2,'0');};
  const consoleTime=value=>{const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei'});};
  const consoleButton=(text,action,primary=false,disabled=false)=>btn(text,'console-'+action,primary,disabled);
  const toolbar=document.createElement('section');toolbar.className='console-toolbar';toolbar.setAttribute('aria-label','串接模式');document.querySelector('.topbar').insertAdjacentElement('afterend',toolbar);
  function consoleToolbar(){toolbar.innerHTML=`<div><strong>${consoleMode==='api'?'後端連線模式':'原版示範模式'}</strong><span>${consoleMode==='api'?'後端自動分派工作站；交易結果以資料庫為準':'僅本機模擬，不改後端資料'}</span></div><div class="actions">${consoleButton(consoleMode==='api'?'切回原版示範':'切換後端連線模式','mode')}${consoleMode==='api'?consoleButton('連線設定','settings'):''}</div>`;document.querySelector('.simulation-tools').hidden=consoleMode==='api';}
- function consoleNotice(){return `<p class="error-message" role="alert">${esc(consoleError)}</p>${consoleBusy?'<p role="status">正在處理，請勿重複送出…</p>':''}`;}
+ function consoleNotice(){return `<p id="console-login-error" class="error-message" role="alert">${esc(consoleError)}</p>${consoleBusy?'<p role="status">正在處理，請勿重複送出…</p>':''}`;}
  function consoleSettings(){openDialog('後端自動分派設定',`<p>API：<span class="console-break">${esc(consoleApi.base)}</span></p><p>管理員登入後管理商家、工作站及權限。自助儲值免登入，不使用操作員或固定儲值密鑰。</p><p>網頁建立任務後，已啟動的讀卡工作站會自動領取；請依畫面顯示的工作站插卡。</p><p>STATION_API_TOKEN只在首次登記後交付讀卡電腦，不放進網站程式。</p>${consoleButton('關閉','close')}`);} function consoleAdminRender(){
-  if(!consoleApi.session){consoleReplacementWait=null;consoleTask=null;consoleRows=null;consoleDetail=null;consoleStats=null,consoleReplacementWait=null;app.innerHTML=`<main class="auth-shell" id="content"><section class="panel console-login"><h1>管理員登入</h1><p>使用後端核發的管理員帳號；開啟此網址不代表具有管理員權限。</p><form id="console-login">${field('console-username','管理員帳號','text','','autocomplete="username"')}${field('console-password','密碼','password','','autocomplete="current-password"')}<button class="primary wide" ${consoleBusy?'disabled':''}>登入管理員端</button></form>${consoleNotice()}</section></main>`;return;}
+  if(!consoleApi.session){consoleReplacementWait=null;consoleTask=null;consoleRows=null;consoleDetail=null;consoleStats=null,consoleReplacementWait=null;app.innerHTML=`<main class="auth-shell" id="content"><section class="panel console-login"><h1>管理員登入</h1><p>使用後端核發的管理員帳號；開啟此網址不代表具有管理員權限。</p><form id="console-login">${field('console-username','管理員帳號','text','','autocomplete="username"')}${field('console-password','密碼','password','','autocomplete="current-password"').replace('<input ',consoleLoginInvalid?'<input aria-invalid="true" aria-describedby="console-login-error" ':'<input ')}<button class="primary wide" ${consoleBusy?'disabled':''}>登入管理員端</button></form>${consoleNotice()}</section></main>`;return;}
   const nav=[['admin','總覽與使用者'],['admin-review','商家審核'],['admin-cancellations','卡片註銷紀錄'],['admin-cards','卡片暫停／恢復'],['admin-replace','管理員補卡'],['admin-stations','讀卡工作站'],['admin-transactions','全站交易'],['admin-audit','稽核紀錄'],['admin-operators','舊操作員授權']];
   app.innerHTML=`<div class="layout admin"><aside class="sidebar ${menuOpen?'open':''}"><h2>管理員後台</h2><nav>${nav.map(([r,t])=>`<a href="#${r}" class="${page===r?'active':''}">${esc(t)}</a>`).join('')}</nav>${consoleButton('登出管理員','logout')}</aside><main class="content" id="content"><div class="page">${consoleAdminContent()}${consoleNotice()}</div></main></div>`;
  }
@@ -80,19 +81,32 @@ const consoleBaseLoad=consoleLoad;
 consoleLoad=async function(more=false){const kind=consoleExtraKinds[page];if(!kind)return consoleBaseLoad(more);const r=await consoleApi.query(kind,{cursor:more?consoleCursor:undefined});consoleKind=kind;consoleRows=more?[...(consoleRows||[]),...r.items]:r.items;consoleCursor=r.nextCursor||null;};
 let consoleAutoTimer=null;
 function consoleAutoSchedule(){clearTimeout(consoleAutoTimer);if(consoleMode!=='api')return;
+ if(ENTRY==='admin'&&consoleApi.session&&['admin','admin-review'].includes(page)){consoleAutoTimer=setTimeout(consoleRefreshDashboard,5000);return;}
  if(ENTRY==='admin'&&consoleReplacementWait&&page==='admin-replace'&&consoleApi.session){const pending=consoleReplacementWait,session=consoleApi.session;consoleAutoTimer=setTimeout(async()=>{if(consoleBusy){consoleAutoSchedule();return;}try{const r=await consoleApi.replacementTask(pending.userId,pending.identity);if(consoleReplacementWait===pending&&consoleApi.session===session){consoleTask={...r,userId:pending.userId};consoleReplacementWait=null;}}catch(e){if(!['NO_READER_AVAILABLE','READER_BUSY'].includes(e.code)){consoleReplacementWait=null;consoleError=e.message;}}render();},5000);return;}
  if(ENTRY==='topup'&&consoleFlow.saved&&consoleFlow.availabilityWait){consoleAutoTimer=setTimeout(async()=>{if(consoleBusy||consoleFlow.busy){consoleAutoSchedule();return;}try{await consoleFlow.poll();consoleError='';}catch(e){consoleError=e.message;}render();},5000);return;}
  if(ENTRY==='topup'&&consoleFlow.saved&&!['success','failed','cancelled','expired','ready','idle','unknown'].includes(consoleFlow.stage))consoleAutoTimer=setTimeout(async()=>{if(consoleBusy||consoleFlow.busy){consoleAutoSchedule();return;}try{await consoleFlow.poll();consoleError='';}catch(e){consoleError=e.message;}render();},1000);
  if(ENTRY==='admin'&&consoleTask&&!consoleBlocked&&['WAITING','PROCESSING'].includes(consoleTask.status))consoleAutoTimer=setTimeout(async()=>{const t=consoleTask;if(consoleBusy){consoleAutoSchedule();return;}try{const r=await consoleApi.pollReplacement(t.requestId);if(consoleTask!==t)return;if(r.requestId!==t.requestId||r.purpose!=='REPLACE')throw Error('補卡任務不符');Object.assign(t,r);}catch(e){if(consoleTask===t){consoleTask.status='FAILED';consoleError=e.message;}}render();},1000);
 }
 
+async function consoleRefreshDashboard(){const route=page,session=consoleApi.session,revision=consoleRevision;
+ const editing=()=>dialog.open||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');
+ if(consoleBusy||document.hidden||editing()||(consoleRows?.length||0)>20){consoleAutoSchedule();return;}
+ const kind=route==='admin-review'?'merchants':'users';
+ try{const r=await consoleApi.query(kind,{query:consoleSearch});const stats=kind==='users'?r.statistics:(await consoleApi.query('users',{query:consoleSearch})).statistics;
+ if(consoleApi.session!==session||page!==route||consoleRevision!==revision||consoleBusy||editing()){consoleAutoSchedule();return;}
+ if(!Array.isArray(r.items))throw Error('清單回應格式不符');
+ const before=JSON.stringify([consoleKind,consoleRows,consoleCursor,consoleStats]);const after=JSON.stringify([kind,r.items,r.nextCursor||null,stats||null]);
+ consoleKind=kind;consoleRows=r.items;consoleCursor=r.nextCursor||null;consoleStats=stats||null;
+ if(before!==after)render();else consoleAutoSchedule();
+ }catch(e){if(consoleApi.session!==session||page!==route)return;if(e.status===401){consoleApi.session=null;consoleError='登入已失效，請重新登入。';render();}else{toast('資料更新暫時失敗，保留原資料，稍後再試。');consoleAutoSchedule();}}}
+
 // Keep the original shell, icons, artwork, tables, stats and detail-grid.
 const consoleOriginalVisual={adminPage,adminDetail,renderTopup};
 function consoleVisualUser(r){return {id:r.userId,name:r.fullName||'—',username:r.username||r.userId,bound:!!r.card,card:r.card,balance:Number(r.balanceMinor||0)/100,merchant:({PENDING:'pending',APPROVED:'approved',REJECTED:'rejected',SUSPENDED:'suspended'})[r.merchant?.status||r.merchantStatus]||'none',store:r.merchant?.merchantName||r.merchantName||'',phone:r.merchant?.phone||''};}
 function consoleAdminRender(){
- if(!consoleApi.session){consoleReplacementWait=null;consoleTask=null;consoleRows=null;consoleDetail=null;consoleStats=null;app.innerHTML=`<main class="login-page" id="content"><div class="login-art"><img src="./assets/card-scene.svg" alt="懸浮晶片卡與青藍感應平台"></div><section class="auth-panel" aria-labelledby="page-title"><h1 id="page-title">管理員登入</h1><form id="console-login">${field('console-username','帳號','text','','autocomplete="username"')}${field('console-password','密碼','password','','autocomplete="current-password"')}<button class="primary wide" ${consoleBusy?'disabled':''}>登入管理員端</button><p class="small">請使用後端授權的管理員帳號。</p></form>${consoleNotice()}</section></main>`;return;}
+ if(!consoleApi.session){consoleReplacementWait=null;consoleTask=null;consoleRows=null;consoleDetail=null;consoleStats=null;app.innerHTML=`<main class="login-page" id="content"><div class="login-art"><img src="./assets/card-scene.svg" alt="懸浮晶片卡與青藍感應平台"></div><section class="auth-panel" aria-labelledby="page-title"><h1 id="page-title">管理員登入</h1><form id="console-login">${field('console-username','帳號','text','','autocomplete="username"')}${field('console-password','密碼','password','','autocomplete="current-password"').replace('<input ',consoleLoginInvalid?'<input aria-invalid="true" aria-describedby="console-login-error" ':'<input ')}<button class="primary wide" ${consoleBusy?'disabled':''}>登入管理員端</button><p class="small">請使用後端授權的管理員帳號。</p></form>${consoleNotice()}</section></main>`;return;}
  mode='admin';shell();
- document.querySelector('#content').innerHTML='<div class="page">'+consoleAdminContent()+consoleNotice()+'</div>';
+ document.querySelector('#content').innerHTML='<div class="page">'+consoleAdminContent()+consoleNotice()+'</div>';if(window.WalletUX)consoleCounterValues=WalletUX.counters(document.querySelector('#content'),consoleCounterValues);
 }
 const consoleApiContent=consoleAdminContent;
 consoleAdminContent=function(){
@@ -146,11 +160,12 @@ function consoleTopupRender(){const f=consoleFlow;
 
  const previousConsoleRender=render;
  render=function(){consoleToolbar();if(consoleMode==='demo'){consoleTopupViewKey=null;previousConsoleRender();return;}document.body.dataset.page=ENTRY==='topup'?'topup':page;document.title=(ENTRY==='admin'?'管理員後台':'儲值工作站')+'｜後端連線模式';paused=false;document.body.classList.remove('motion-paused');document.querySelector('#area-name').textContent=ENTRY==='admin'?'管理員後台':'卡片儲值';if(ENTRY==='admin')consoleAdminRender();else consoleTopupRender();consoleAutoSchedule();};
- async function consoleAction(fn){if(consoleBusy)return;consoleBusy=true;consoleError='';render();try{await fn();}catch(e){consoleError=e.code==='NOT_CONFIGURED'?e.message:(e.message||'操作未完成');}finally{consoleBusy=false;render();}}
+ async function consoleAction(fn){if(consoleBusy)return;consoleBusy=true;consoleError='';consoleLoginInvalid=false;render();let alreadyRendered=false;try{alreadyRendered=(await fn())?.rendered===true;}catch(e){consoleLoginInvalid=e.code==='INVALID_CREDENTIALS';consoleError=e.code==='NOT_CONFIGURED'?e.message:(e.message||'操作未完成');}finally{consoleBusy=false;if(!alreadyRendered)render();}}
+ document.addEventListener('input',e=>{if(e.target.id==='console-password'){consoleLoginInvalid=false;e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby');}});
  document.addEventListener('submit',e=>{if(consoleMode!=='api')return;e.preventDefault();e.stopImmediatePropagation();const f=e.target,val=id=>f.querySelector('#'+id).value;const id=f.id;if(!f.reportValidity())return;
   consoleAction(async()=>{
    if(await consoleExtraSubmit(f))return;
-   if(id==='console-login'){await consoleApi.login(val('console-username').trim(),val('console-password'));f.reset();await consoleLoad();}
+   if(id==='console-login'){await consoleApi.login(val('console-username').trim(),val('console-password'));f.reset();const transition=window.WalletUX?.enter();try{await consoleLoad();consoleBusy=false;render();}finally{await transition?.reveal();}return {rendered:true};}
    else if(id==='console-search'){consoleSearch=val('console-query').trim();await consoleLoad();}
    else if(id==='console-review'){try{await consoleApi.review(val('console-merchant-id'),val('console-decision'),val('console-review-note'));f.reset();closeDialog();if(consoleDetail)consoleDetail=await consoleApi.query('userDetail',{userId:consoleDetail.userId});consoleError='後端已確認審核結果。';}catch(e){if(e.uncertain)consoleBlocked=true;throw e;}}
    else if(id==='console-card-status'){await consoleApi.cardStatus(val('console-card-id'),val('console-card-state'),val('console-card-note'));f.reset();consoleError='後端已確認卡片狀態。';}
