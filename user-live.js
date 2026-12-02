@@ -1,8 +1,9 @@
 'use strict';
 // Backend integration on the original dark/cyan components. No alternative page renderer.
 const liveState={api:new LiveClient(),profile:null,wallet:null,merchant:null,permissions:null,records:[],filteredRecords:null,recordsReady:false,merchantReady:false,error:'',invalidFields:[],busy:false,bind:null,bindEpoch:0,bindTimer:null,payment:null,paymentTimer:null,recovery:null};
-const liveBase={authContent,homePage,cardPage,merchantPage,render,renderPage,resultPage};
+const liveBase={authContent,homePage,cardPage,merchantPage,render,renderPage,resultPage,header};
 const liveFinal=new Set(['SUCCEEDED','FAILED','CANCELLED','EXPIRED']);
+header=function(){liveBase.header();const p=liveState.profile;if(p&&liveState.api.session){const label=document.querySelector('#area-name');label.textContent='您好，'+(p.fullName||p.username||'使用者');}};
 function liveMinor(n){return (Number(BigInt(n))/100);}// Used for charts/display only; API amounts use BigInt conversion below.
 function liveAmount(v){if(!/^\d+(?:\.\d{1,2})?$/.test(v))throw Error('金額須為正數，最多兩位小數');const [a,b='']=v.split('.');const n=BigInt(a)*100n+BigInt(b.padEnd(2,'0'));if(n<1n||n>2147483647n)throw Error('金額超出允許範圍');return Number(n);}
 function liveDate(value){if(!value)return '';const d=new Date(value);if(Number.isNaN(d.getTime()))return '';return new Date(d.getTime()+8*3600000).toISOString().slice(0,10);}
