@@ -4,3 +4,5 @@ input[aria-invalid="true"]{border:2px solid #ff718b!important;box-shadow:0 0 0 3
 .auth-panel .error-message,.console-login .error-message{color:#ff8fa3;font-weight:600;line-height:1.6}
 
 .email-settings{margin-top:24px}.email-settings p{overflow-wrap:anywhere}#email-request-form,#email-verify-form{margin-top:20px}#email-verify-form{padding-top:20px;border-top:1px solid #779bb3}#dialog #email-error{color:#ff8fa3;font-weight:600;line-height:1.6}
+
+.registration-success{text-align:center;padding:20px 0}.registration-success-mark{display:inline-grid;place-items:center;width:88px;height:88px;border-radius:50%;background:#123b42;border:2px solid #38e0bd;color:#72ffdb;font-size:54px;margin-bottom:24px}.registration-success p{line-height:1.7}#registration-code{font-size:30px;letter-spacing:.3em;text-align:center}#registration-status{min-height:1.6em;color:#b4f4ff}#registration-code-form button{width:100%}#dialog .small{color:#c6dce5}
