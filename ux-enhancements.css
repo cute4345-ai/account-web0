@@ -6,3 +6,26 @@ input[aria-invalid="true"]{border:2px solid #ff718b!important;box-shadow:0 0 0 3
 .email-settings{margin-top:24px}.email-settings p{overflow-wrap:anywhere}#email-request-form,#email-verify-form{margin-top:20px}#email-verify-form{padding-top:20px;border-top:1px solid #779bb3}#dialog #email-error{color:#ff8fa3;font-weight:600;line-height:1.6}
 
 .registration-success{text-align:center;padding:20px 0}.registration-success-mark{display:inline-grid;place-items:center;width:88px;height:88px;border-radius:50%;background:#123b42;border:2px solid #38e0bd;color:#72ffdb;font-size:54px;margin-bottom:24px}.registration-success p{line-height:1.7}#registration-code{font-size:30px;letter-spacing:.3em;text-align:center}#registration-status{min-height:1.6em;color:#b4f4ff}#registration-code-form button{width:100%}#dialog .small{color:#c6dce5}
+
+/* Give action groups consistent room without changing the original theme. */
+.actions{gap:16px}
+.actions>button,.actions>.button-link{min-width:min(160px,100%);min-height:46px;white-space:normal;overflow-wrap:anywhere}
+.panel>.actions,.panel>form+.actions,#dialog>.actions,.home-grid+.actions,.transaction-grid+.actions{margin-top:20px}
+.actions+.actions,#dialog>form+form{margin-top:24px}
+#dialog .form-field{margin-bottom:22px}
+#dialog .form-field input{margin-bottom:0}
+#dialog form>.actions{margin-top:20px}
+#dialog .small{font-size:16px;line-height:1.65}
+#dialog>form+.actions{padding-top:4px}
+#dialog .actions>button,#dialog .actions>.button-link{padding-block:12px}
+.email-settings>button,.registration-success>button{margin-top:16px}
+@media(max-width:640px){
+ .actions{gap:14px}
+ #dialog>.actions,.card-grid .actions,.auth-panel .actions,.reader-panel .actions{flex-direction:column;align-items:stretch}
+ #dialog>.actions>*,.card-grid .actions>*,.auth-panel .actions>*{width:100%;flex:none}
+ .panel>.actions,#dialog>.actions{margin-top:20px}
+ #dialog .small{font-size:15px}
+}
+
+/* Older management forms also contain inputs outside .form-field wrappers. */
+.panel form>input+button,.panel form>select+button{margin-top:20px}

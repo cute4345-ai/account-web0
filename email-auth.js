@@ -1,6 +1,6 @@
 'use strict';
 // Email capabilities and the pending registration live only in this tab's memory.
-let emailRecoveryMode='email',emailRegistrationPending=null,emailVerification=null,emailRecoveryIdentity=null,emailRegistrationFlow=null;
+let emailRegistrationPending=null,emailVerification=null,emailRecoveryIdentity=null,emailRegistrationFlow=null;
 function liveEmailChallenge(data){
  if(!/^[a-f0-9]{64}$/.test(data?.challengeId)||!Number.isFinite(data.expiresInSeconds)||data.expiresInSeconds<=0||!Number.isFinite(data.resendAfterSeconds)||data.resendAfterSeconds<0)throw Error('驗證資料不完整，請稍後重新申請。');
  return {...data,expiresAt:Date.now()+data.expiresInSeconds*1000,resendAt:Date.now()+data.resendAfterSeconds*1000};
@@ -11,7 +11,7 @@ function liveEmailTime(challenge){return challenge?'<p class="small">驗證碼�
 function liveEmailRecoveryContent(){
  const challenge=liveState.recovery;
  const fields=recoveryStep===0?field('username','帳號','text','','autocomplete="username"')+field('email','已驗證的電子信箱','email','','maxlength="254" autocomplete="email"'):recoveryStep===1?'<p>若帳號與已驗證信箱相符，系統將寄送驗證碼。請檢查收件匣與垃圾郵件。</p>'+liveEmailCodeField()+liveEmailTime(challenge):field('password','新密碼','password','','minlength="12" maxlength="128" autocomplete="new-password"')+field('confirm-password','確認新密碼','password','','minlength="12" maxlength="128" autocomplete="new-password"');
- return liveAuthErrors(`<h1 id="page-title">找回密碼</h1><form id="recovery-form">${fields}<button class="primary wide" ${recoveryStep===1&&challenge?.verifyUncertain?'disabled':''}>${recoveryStep===0?'寄送驗證碼':recoveryStep===1?'確認驗證碼':'更新密碼'}</button><p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p></form>${recoveryStep===1?`<div class="actions">${btn('重新申請驗證碼','email-recovery-resend')}${btn('重新填寫帳號與信箱','email-recovery-restart')}</div>`:''}<p>${link('返回登入','login')}</p><div class="actions">${btn('使用原安全問題找回','email-recovery-legacy')}</div>`);
+ return liveAuthErrors(`<h1 id="page-title">找回密碼</h1><form id="recovery-form">${fields}<button class="primary wide" ${recoveryStep===1&&challenge?.verifyUncertain?'disabled':''}>${recoveryStep===0?'寄送驗證碼':recoveryStep===1?'確認驗證碼':'更新密碼'}</button><p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p></form>${recoveryStep===1?`<div class="actions">${btn('重新申請驗證碼','email-recovery-resend')}${btn('重新填寫帳號與信箱','email-recovery-restart')}</div>`:''}<p>${link('返回登入','login')}</p>`);
 }
 function liveEmailRegistrationPending(){return `<h1 id="page-title">確認註冊結果</h1><p>帳號：${esc(emailRegistrationPending.body.username)}</p><p>尚未收到完整結果，請保持此頁開啟。下方按鈕會沿用原資料查詢／重送同一次註冊，不會另建新請求。</p>${btn('確認原註冊請求','email-registration-retry',true)}<p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p><p>${link('前往登入確認帳號','login')}</p>`;}
 async function liveEmailRegister(){
@@ -100,11 +100,11 @@ async function liveEmailLoad(){
  liveState.emailInfo=data;liveState.emailError='';
  if(data.verified&&emailVerification?.username===liveState.profile?.username&&data.email?.toLowerCase()===emailVerification.email?.toLowerCase())emailVerification=null;
 }
-function liveEmailClear(){emailVerification=null;emailRecoveryIdentity=null;emailRecoveryMode='email';liveState.emailInfo=null;liveState.emailError='';}
+function liveEmailClear(){emailVerification=null;emailRecoveryIdentity=null;liveState.emailInfo=null;liveState.emailError='';}
 function liveEmailHandleError(error,form){
  if(emailRegistrationFlow&&dialog.open&&error.code==='INVALID_CREDENTIALS'){liveState.invalidFields=['registration-password'];const input=dialog.querySelector('#registration-password');input?.setAttribute('aria-invalid','true');input?.setAttribute('aria-describedby','email-error');return true;}
  if(!['EMAIL_NOT_ENABLED','EMAIL_RATE_LIMIT','EMAIL_VERIFICATION_FAILED','REAUTHENTICATION_FAILED','INVALID_EMAIL','REGISTRATION_CONFLICT','ACCOUNT_ALREADY_EXISTS','IDEMPOTENCY_CONFLICT'].includes(error.code))return false;
- if(error.code==='EMAIL_NOT_ENABLED')error.message='Email 功能尚未啟用，請聯絡管理員；找回密碼可先使用原安全問題。';
+ if(error.code==='EMAIL_NOT_ENABLED')error.message='Email 功能尚未啟用，請聯絡管理員，請稍後再試。';
  if(error.code==='EMAIL_VERIFICATION_FAILED'){
   error.message='驗證碼不正確、已過期或已使用，請確認最新驗證碼，或重新申請。';
   if(form?.id==='recovery-form')liveState.invalidFields=['email-code'];
@@ -122,10 +122,10 @@ async function liveEmailSubmit(form,raw,value){
  if(form.id==='register-form'){
   if(emailRegistrationPending)throw Error('請先確認原註冊結果。');
   if(raw('password')!==raw('confirm-password')){s.invalidFields=['password','confirm-password'];throw Error('兩次密碼不一致');}
-  emailRegistrationPending={key:crypto.randomUUID().toLowerCase(),body:{fullName:value('name'),username:value('username'),password:raw('password'),confirmPassword:raw('confirm-password'),nationalId:value('national-id'),securityQuestion:value('question'),securityAnswer:value('answer'),email:value('email')}};
+  emailRegistrationPending={key:crypto.randomUUID().toLowerCase(),body:{fullName:value('name'),username:value('username'),password:raw('password'),confirmPassword:raw('confirm-password'),nationalId:value('national-id'),email:value('email')}};
   await liveEmailRegister();form.reset();return true;
  }
- if(form.id==='recovery-form'&&emailRecoveryMode==='email'){
+ if(form.id==='recovery-form'){
   if(recoveryStep===0){
    liveEmailCooldown(s.recovery);
    const identity={username:value('username'),email:value('email')};
@@ -162,7 +162,6 @@ async function liveEmailClick(action){
  if(action==='registration-login'){await liveEmailRegistrationDispose();emailRegistrationFlow=null;closeDialog();navigate('login');return true;}
  if(action==='dialog-close'&&emailRegistrationFlow&&liveState.busy)return true;
  if(action==='email-registration-retry'){await liveEmailRegister();return true;}
- if(action==='email-recovery-mode'||action==='email-recovery-legacy'){emailRecoveryMode=action==='email-recovery-mode'?'email':'legacy';recoveryStep=0;liveState.recovery=null;emailRecoveryIdentity=null;return true;}
  if(action==='email-recovery-restart'){emailRecoveryIdentity=null;recoveryStep=0;return true;}
  if(action==='email-recovery-resend'){
   liveEmailCooldown(liveState.recovery);if(!emailRecoveryIdentity)throw Error('請重新填寫帳號與信箱。');
