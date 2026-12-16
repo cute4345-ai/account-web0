@@ -1,17 +1,33 @@
 'use strict';
 // Email capabilities and the pending registration live only in this tab's memory.
-let emailRegistrationPending=null,emailVerification=null,emailRecoveryIdentity=null,emailRegistrationFlow=null;
+let emailRegistrationPending=null,emailVerification=null,emailRecoveryIdentity=null,emailRegistrationFlow=null,emailCountdownTimer=null,emailCompletion=null;
 function liveEmailChallenge(data){
  if(!/^[a-f0-9]{64}$/.test(data?.challengeId)||!Number.isFinite(data.expiresInSeconds)||data.expiresInSeconds<=0||!Number.isFinite(data.resendAfterSeconds)||data.resendAfterSeconds<0)throw Error('驗證資料不完整，請稍後重新申請。');
  return {...data,expiresAt:Date.now()+data.expiresInSeconds*1000,resendAt:Date.now()+data.resendAfterSeconds*1000};
 }
 function liveEmailCooldown(challenge){const seconds=Math.ceil(((challenge?.resendAt||0)-Date.now())/1000);if(seconds>0)throw Error('請等待 '+seconds+' 秒後再申請驗證碼。');}
 function liveEmailCodeField(){return field('email-code','六位數驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code"');}
-function liveEmailTime(challenge){return challenge?'<p class="small">驗證碼有效至 '+esc(new Date(challenge.expiresAt).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'}))+'（台北時間），請以最新一封驗證信為準。</p>':'';}
+function liveEmailMask(address){
+ const text=String(address||''),at=text.lastIndexOf('@');if(at<1)return '***';
+ const local=text.slice(0,at),domain=text.slice(at+1);return local.slice(0,Math.min(2,Math.max(1,local.length-1)))+'***'+(local.length>3?local.slice(-1):'')+'@'+domain;
+}
+function liveEmailTime(challenge){return challenge?`<p class="otp-countdown" role="timer" aria-live="off" data-code-expires="${Number(challenge.expiresAt)}"></p>`:'';}
+function liveEmailStopCountdown(){clearTimeout(emailCountdownTimer);emailCountdownTimer=null;}
+function liveEmailUpdateCountdown(){
+ liveEmailStopCountdown();const nodes=[...document.querySelectorAll('[data-code-expires]')];let active=false;
+ for(const node of nodes){const left=Math.max(0,Math.ceil((Number(node.getAttribute('data-code-expires'))-Date.now())/1000));node.textContent=left>0?'剩餘時間 '+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0'):'驗證碼已過期';
+  const area=node.closest('.otp-area');if(left<=0)area?.querySelectorAll('input,button[type="submit"]').forEach(el=>{el.disabled=true;});area?.querySelectorAll('.otp-expired-actions').forEach(el=>{el.hidden=left>0;});if(left>0)active=true;
+ }
+ if(active)emailCountdownTimer=setTimeout(liveEmailUpdateCountdown,1000);
+}
+function liveEmailShowCompletion(kind){
+ liveEmailStopCountdown();emailCompletion=kind;
+ openDialog(kind==='registration'?'註冊成功':'密碼變更成功',`<section class="completion-notice"><span class="completion-check" aria-hidden="true">✓</span><p>${kind==='registration'?'電子信箱已驗證，註冊已完成。':'您的密碼已變更，請使用新密碼登入。'}</p><button class="primary" data-action="email-completion-confirm">確認</button></section>`,{dark:true});dialog.classList.add('completion-dialog');
+}
 function liveEmailRecoveryContent(){
- const challenge=liveState.recovery;
- const fields=recoveryStep===0?field('username','帳號','text','','autocomplete="username"')+field('email','已驗證的電子信箱','email','','maxlength="254" autocomplete="email"'):recoveryStep===1?'<p>若帳號與已驗證信箱相符，系統將寄送驗證碼。請檢查收件匣與垃圾郵件。</p>'+liveEmailCodeField()+liveEmailTime(challenge):field('password','新密碼','password','','minlength="12" maxlength="128" autocomplete="new-password"')+field('confirm-password','確認新密碼','password','','minlength="12" maxlength="128" autocomplete="new-password"');
- return liveAuthErrors(`<h1 id="page-title">找回密碼</h1><form id="recovery-form">${fields}<button class="primary wide" ${recoveryStep===1&&challenge?.verifyUncertain?'disabled':''}>${recoveryStep===0?'寄送驗證碼':recoveryStep===1?'確認驗證碼':'更新密碼'}</button><p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p></form>${recoveryStep===1?`<div class="actions">${btn('重新申請驗證碼','email-recovery-resend')}${btn('重新填寫帳號與信箱','email-recovery-restart')}</div>`:''}<p>${link('返回登入','login')}</p>`);
+ const challenge=liveState.recovery,codeStep=recoveryStep===1;
+ const fields=recoveryStep===0?field('username','帳號','text','','autocomplete="username"')+field('email','已驗證的電子信箱','email','','maxlength="254" autocomplete="email"'):codeStep?'<p class="otp-recipient">驗證碼寄送信箱：<strong>'+esc(liveEmailMask(emailRecoveryIdentity?.email))+'</strong></p>'+(challenge?.verifyUncertain?liveEmailCodeField().replace('<input ','<input disabled '):liveEmailCodeField())+liveEmailTime(challenge):field('password','新密碼','password','','minlength="12" maxlength="128" autocomplete="new-password"')+field('confirm-password','確認新密碼','password','','minlength="12" maxlength="128" autocomplete="new-password"');
+ return liveAuthErrors(`<div class="recovery-flow ${codeStep?'otp-area':''}"><h1 id="page-title">${codeStep?'輸入驗證碼':'找回密碼'}</h1><form id="recovery-form">${fields}${codeStep?'':`<button class="primary wide" type="submit">${recoveryStep===0?'寄送驗證碼':'更新密碼'}</button>`}<p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p></form>${codeStep?`<div class="actions otp-expired-actions" hidden>${btn('重新申請驗證碼','email-recovery-resend')}${btn('重新填寫信箱','email-recovery-restart')}</div>${challenge?.verifyUncertain?`<div class="actions">${btn('重新申請驗證碼','email-recovery-resend')}</div>`:''}`:''}<p class="auth-return">${link('返回登入','login')}</p></div>`);
 }
 function liveEmailRegistrationPending(){return `<h1 id="page-title">確認註冊結果</h1><p>帳號：${esc(emailRegistrationPending.body.username)}</p><p>尚未收到完整結果，請保持此頁開啟。下方按鈕會沿用原資料查詢／重送同一次註冊，不會另建新請求。</p>${btn('確認原註冊請求','email-registration-retry',true)}<p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p><p>${link('前往登入確認帳號','login')}</p>`;}
 async function liveEmailRegister(){
@@ -33,12 +49,13 @@ function liveEmailHome(){
 function liveEmailRegistrationContent(){
  const flow=emailRegistrationFlow;
  if(flow.stage==='success')return `<section class="registration-success" role="status"><span class="registration-success-mark" aria-hidden="true">✓</span><h1 id="page-title">註冊成功</h1><p>${esc(flow.username)}，您的電子信箱已驗證完成。</p><p>現在可以登入使用電子錢包。</p>${btn('前往登入','registration-login',true)}</section>`;
- return `<h1 id="page-title">驗證電子信箱</h1><p>帳號：${esc(flow.username)}</p><p>註冊資料已送出，請輸入寄至 ${esc(flow.email)} 的驗證碼，完成註冊流程。</p>${btn('輸入驗證碼','registration-open',true)}<p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p><p class="small">請保留此分頁。若關閉頁面，可登入後從電子信箱管理繼續驗證。</p>`;
+ return `<h1 id="page-title">驗證電子信箱</h1><p>帳號：${esc(flow.username)}</p><p>註冊資料已送出，請輸入寄至 ${esc(liveEmailMask(flow.email))} 的驗證碼，完成註冊流程。</p>${btn('輸入驗證碼','registration-open',true)}<p id="form-error" class="error-message" role="alert">${esc(liveState.error)}</p><p class="small">請保留此分頁。若關閉頁面，可登入後從電子信箱管理繼續驗證。</p>`;
 }
 function liveEmailRegistrationDialog(resend=false){
  const flow=emailRegistrationFlow;if(!flow||flow.stage==='success')return;
  const passwordForm=flow.stage==='reauth'||resend||!flow.challenge;
- openDialog('驗證電子信箱',`<p>帳號：${esc(flow.username)}</p><p>請查看 ${esc(flow.email)} 的最新驗證信，並檢查垃圾郵件。</p>${passwordForm?`<p>${flow.stage==='reauth'?'帳號資料已建立，請重新確認網站密碼以繼續驗證。':'請輸入網站密碼，申請新的驗證碼。'}</p><form id="${flow.stage==='reauth'?'registration-reauth-form':'registration-resend-form'}">${field('registration-password','網站密碼','password','','maxlength="128" autocomplete="current-password"')}<button class="primary">${flow.stage==='reauth'?'繼續驗證':'重新寄送驗證碼'}</button></form>`:`<form id="registration-code-form">${field('registration-code','六位數驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" aria-describedby="registration-code-hint"')}<p id="registration-code-hint" class="small">輸入滿六碼後自動驗證，也可按下確認。</p>${liveEmailTime(flow.challenge)}<button class="primary" ${flow.uncertain?'disabled':''}>確認驗證碼</button></form><div class="actions">${btn('重新寄送驗證碼','registration-resend')}${btn('查詢驗證結果','registration-status')}</div>`}<p class="error-message" id="email-error" role="alert"></p><p id="registration-status" role="status">${flow.uncertain?'驗證結果尚未確認，請先查詢驗證結果。':''}</p>`,{dark:true});
+ const content=passwordForm?`<p>請確認網站密碼以繼續驗證。</p><form id="${flow.stage==='reauth'?'registration-reauth-form':'registration-resend-form'}">${field('registration-password','網站密碼','password','','maxlength="128" autocomplete="current-password"')}<button class="primary">${flow.stage==='reauth'?'繼續驗證':'重新寄送驗證碼'}</button></form>`:`<div class="otp-area"><p class="otp-recipient">驗證碼寄送信箱：<strong>${esc(liveEmailMask(flow.email))}</strong></p><form id="registration-code-form">${field('registration-code','六位數驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code"')}${liveEmailTime(flow.challenge)}</form><div class="actions otp-expired-actions" hidden>${btn('重新寄送驗證碼','registration-resend')}</div>${flow.uncertain?`<div class="actions">${btn('查詢驗證結果','registration-status')}${btn('重新寄送驗證碼','registration-resend')}</div>`:''}</div>`;
+ openDialog('驗證電子信箱',`${content}<p class="error-message" id="email-error" role="alert"></p><p id="registration-status" role="status"></p>`,{dark:true});dialog.classList.add('verification-dialog');liveEmailUpdateCountdown();
 }
 async function liveEmailRegistrationDispose(){
  const api=emailRegistrationFlow?.api;if(!api?.session)return;
@@ -48,7 +65,7 @@ async function liveEmailRegistrationDispose(){
 async function liveEmailRegistrationSuccess(){
  const flow=emailRegistrationFlow;if(!flow)return;
  flow.stage='success';flow.challenge=null;flow.uncertain=false;emailVerification=null;closeDialog();
- void liveEmailRegistrationDispose();
+ void liveEmailRegistrationDispose();liveEmailShowCompletion('registration');
 }
 async function liveEmailRegistrationStatus(){
  const flow=emailRegistrationFlow;if(!flow?.api.session)throw Error('請重新確認網站密碼以繼續驗證。');
@@ -71,9 +88,10 @@ async function liveEmailRegistrationResend(password){
 }
 async function liveEmailVerifyRegistration(code){
  const flow=emailRegistrationFlow;if(!flow||flow.stage!=='verify'||!flow.challenge||flow.uncertain)return;
+ if(flow.challenge.expiresAt<=Date.now())throw Error('驗證碼已過期，請重新寄送。');
  if(!/^\d{6}$/.test(code))throw Error('請輸入六位數驗證碼。');
  const input=dialog.querySelector('#registration-code'),button=dialog.querySelector('#registration-code-form button');
- input.disabled=true;button.disabled=true;dialog.querySelector('#registration-status').textContent='正在驗證…';
+ input.disabled=true;if(button)button.disabled=true;dialog.querySelector('#registration-status').textContent='正在驗證…';
  try{
   const result=await flow.api.call('/auth/email/verification/verify',{method:'POST',body:{challengeId:flow.challenge.challengeId,code}});
   if(result?.verified!==true||result.email?.toLowerCase()!==flow.email.toLowerCase()){flow.uncertain=true;throw Error('驗證結果不完整，請查詢驗證結果。');}
@@ -81,17 +99,23 @@ async function liveEmailVerifyRegistration(code){
  }catch(error){
   if(error.uncertain){flow.uncertain=true;try{await liveEmailRegistrationStatus();return;}catch{error.message='連線中斷，請先查詢驗證結果；系統不會自動重送驗證碼。';}}
   if(error.status===401&&error.code!=='EMAIL_VERIFICATION_FAILED'){flow.api.session=null;flow.stage='reauth';liveEmailRegistrationDialog();}
-  else{input.disabled=false;input.value='';input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby','email-error');liveState.invalidFields=['registration-code'];input.focus();button.disabled=flow.uncertain;dialog.querySelector('#registration-status').textContent='';}
+  else{input.disabled=false;input.value='';input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby','email-error');liveState.invalidFields=['registration-code'];input.focus();if(button)button.disabled=flow.uncertain;dialog.querySelector('#registration-status').textContent='';if(flow.uncertain)liveEmailRegistrationDialog();}
   throw error;
  }
 }
 document.addEventListener('input',event=>{
- if(event.target.id!=='registration-code'||!/^\d{6}$/.test(event.target.value)||liveState.busy||emailRegistrationFlow?.uncertain)return;
- const code=event.target.value;liveBusy(()=>liveEmailVerifyRegistration(code));
-});
-function liveEmailManage(){
+ if(!/^\d{6}$/.test(event.target.value)||liveState.busy)return;
+ if(event.target.id==='registration-code'&&!emailRegistrationFlow?.uncertain){const code=event.target.value;liveBusy(()=>liveEmailVerifyRegistration(code));}
+ else if(event.target.id==='email-code'){
+  const form=event.target.closest('form');
+  if(form&&(form.id==='email-verify-form'||(page==='recovery'&&recoveryStep===1&&!liveState.recovery?.verifyUncertain))){const raw=id=>form.querySelector('#'+id)?.value||'';event.target.disabled=true;liveBusy(()=>liveEmailSubmit(form,raw,id=>raw(id).trim()),form);}
+ }
+},false);
+function liveEmailManage(edit=false){
  const info=liveState.emailInfo,challenge=emailVerification?.username===liveState.profile?.username?emailVerification:null;
- openDialog('管理電子信箱',`<p>${info?esc(info.email||'尚未設定信箱')+' · '+(info.verified?'已驗證':'尚未驗證'):'請先重新查詢信箱狀態。'}</p><p>變更信箱前，原已驗證信箱仍可使用。下方請填網站密碼。</p><form id="email-request-form">${field('email-address','電子信箱','email',info?.email||'','maxlength="254" autocomplete="email"')}${field('email-current-password','目前網站密碼','password','','maxlength="128" autocomplete="current-password"')}<button class="primary">申請／重寄驗證碼</button></form>${challenge?`<form id="email-verify-form">${liveEmailCodeField()}${liveEmailTime(challenge)}<button class="primary">驗證信箱</button></form>`:''}<p class="error-message" id="email-error" role="alert"></p><div class="actions">${btn('重新查詢信箱狀態','email-status')}${btn('關閉','dialog-close')}</div>`,{dark:true});
+ if(challenge&&!edit){openDialog('驗證電子信箱',`<div class="otp-area"><p class="otp-recipient">驗證碼寄送信箱：<strong>${esc(liveEmailMask(challenge.email||info?.email))}</strong></p><form id="email-verify-form">${liveEmailCodeField()}${liveEmailTime(challenge)}</form><div class="actions otp-expired-actions" hidden>${btn('重新寄送驗證碼','email-edit')}</div></div><p class="error-message" id="email-error" role="alert"></p>`,{dark:true});dialog.classList.add('verification-dialog');liveEmailUpdateCountdown();return;}
+
+ openDialog('管理電子信箱',`<p>${info?esc(info.email||'尚未設定信箱')+' · '+(info.verified?'已驗證':'尚未驗證'):'請先重新查詢信箱狀態。'}</p><p>變更信箱前，原已驗證信箱仍可使用。下方請填網站密碼。</p><form id="email-request-form">${field('email-address','電子信箱','email',info?.email||'','maxlength="254" autocomplete="email"')}${field('email-current-password','目前網站密碼','password','','maxlength="128" autocomplete="current-password"')}<button class="primary">申請／重寄驗證碼</button></form><p class="error-message" id="email-error" role="alert"></p><div class="actions">${btn('重新查詢信箱狀態','email-status')}${btn('關閉','dialog-close')}</div>`,{dark:true});
 }
 async function liveEmailLoad(){
  const session=liveState.api.session,data=await liveState.api.call('/me/email');
@@ -100,7 +124,7 @@ async function liveEmailLoad(){
  liveState.emailInfo=data;liveState.emailError='';
  if(data.verified&&emailVerification?.username===liveState.profile?.username&&data.email?.toLowerCase()===emailVerification.email?.toLowerCase())emailVerification=null;
 }
-function liveEmailClear(){emailVerification=null;emailRecoveryIdentity=null;liveState.emailInfo=null;liveState.emailError='';}
+function liveEmailClear(){liveEmailStopCountdown();emailVerification=null;emailRecoveryIdentity=null;liveState.emailInfo=null;liveState.emailError='';}
 function liveEmailHandleError(error,form){
  if(emailRegistrationFlow&&dialog.open&&error.code==='INVALID_CREDENTIALS'){liveState.invalidFields=['registration-password'];const input=dialog.querySelector('#registration-password');input?.setAttribute('aria-invalid','true');input?.setAttribute('aria-describedby','email-error');return true;}
  if(!['EMAIL_NOT_ENABLED','EMAIL_RATE_LIMIT','EMAIL_VERIFICATION_FAILED','REAUTHENTICATION_FAILED','INVALID_EMAIL','REGISTRATION_CONFLICT','ACCOUNT_ALREADY_EXISTS','IDEMPOTENCY_CONFLICT'].includes(error.code))return false;
@@ -137,7 +161,7 @@ async function liveEmailSubmit(form,raw,value){
    s.recovery={resetToken:r.resetToken,expiresAt:Date.now()+r.expiresInSeconds*1000};recoveryStep=2;
   }else{
    if(raw('password')!==raw('confirm-password')){s.invalidFields=['password','confirm-password'];throw Error('兩次密碼不一致');}
-   try{const r=await s.api.call('/auth/password/reset',{method:'POST',body:{resetToken:s.recovery.resetToken,newPassword:raw('password'),confirmPassword:raw('confirm-password')},auth:false});if(r?.reset!==true)throw Error('未確認重設結果');liveClearSession('密碼已更新，請重新登入。');}catch(e){if(e.uncertain)liveClearSession('結果尚未確認，請先嘗試用新密碼登入。');else throw e;}
+   try{const r=await s.api.call('/auth/password/reset',{method:'POST',body:{resetToken:s.recovery.resetToken,newPassword:raw('password'),confirmPassword:raw('confirm-password')},auth:false});if(r?.reset!==true)throw Error('未確認重設結果');liveClearSession();liveEmailShowCompletion('password');}catch(e){if(e.uncertain)liveClearSession('結果尚未確認，請先嘗試用新密碼登入。');else throw e;}
   }
   return true;
  }
@@ -156,10 +180,12 @@ async function liveEmailSubmit(form,raw,value){
  return false;
 }
 async function liveEmailClick(action){
+ if(action==='email-completion-confirm'){const kind=emailCompletion;emailCompletion=null;closeDialog();if(kind==='registration'){emailRegistrationFlow=null;navigate('login');}return true;}
+ if(action==='dialog-close'&&emailCompletion)return true;
  if(action==='registration-open'){liveEmailRegistrationDialog();return true;}
  if(action==='registration-status'){await liveEmailRegistrationStatus();return true;}
  if(action==='registration-resend'){liveEmailCooldown(emailRegistrationFlow?.challenge);liveEmailRegistrationDialog(true);return true;}
- if(action==='registration-login'){await liveEmailRegistrationDispose();emailRegistrationFlow=null;closeDialog();navigate('login');return true;}
+ if(action==='registration-login'){emailCompletion=null;await liveEmailRegistrationDispose();emailRegistrationFlow=null;closeDialog();navigate('login');return true;}
  if(action==='dialog-close'&&emailRegistrationFlow&&liveState.busy)return true;
  if(action==='email-registration-retry'){await liveEmailRegister();return true;}
  if(action==='email-recovery-restart'){emailRecoveryIdentity=null;recoveryStep=0;return true;}
@@ -167,6 +193,7 @@ async function liveEmailClick(action){
   liveEmailCooldown(liveState.recovery);if(!emailRecoveryIdentity)throw Error('請重新填寫帳號與信箱。');
   liveState.recovery=liveEmailChallenge(await liveState.api.call('/auth/password/email-code',{method:'POST',body:emailRecoveryIdentity,auth:false}));recoveryStep=1;return true;
  }
+ if(action==='email-edit'){liveEmailManage(true);return true;}
  if(action==='email-manage'||action==='email-status'){await liveEmailLoad();if(liveState.api.session)liveEmailManage();return true;}
  return false;
 }

@@ -29,3 +29,35 @@ input[aria-invalid="true"]{border:2px solid #ff718b!important;box-shadow:0 0 0 3
 
 /* Older management forms also contain inputs outside .form-field wrappers. */
 .panel form>input+button,.panel form>select+button{margin-top:20px}
+
+/* Authentication cards: fewer elements and a consistent vertical rhythm. */
+.recovery-flow .form-field{margin-bottom:32px}
+.recovery-flow h1{margin-bottom:36px}
+.recovery-flow form>.primary{margin-top:12px}
+.recovery-flow .auth-return{margin-top:32px}
+.recovery-flow>.actions{margin-top:28px}
+.otp-recipient{font-size:18px;line-height:1.8;margin:0 0 32px;overflow-wrap:anywhere}
+.otp-recipient strong{font-weight:600}
+.otp-area .form-field{margin-bottom:28px}
+.otp-area .otp-countdown{margin:28px 0 0;font-size:18px;font-variant-numeric:tabular-nums;color:#a9f4ff;text-align:center}
+.otp-expired-actions{margin-top:28px}
+.otp-expired-actions[hidden]{display:none!important}
+#dialog.verification-dialog{max-width:540px;padding:36px}
+#dialog.verification-dialog h2{margin-bottom:28px}
+#dialog.verification-dialog .form-field{margin-bottom:28px}
+#dialog.verification-dialog .form-field input{margin-bottom:0;min-height:64px;text-align:center;font-size:30px;letter-spacing:.25em}
+#dialog.verification-dialog .error-message:empty,#registration-status:empty{display:none}
+#dialog.verification-dialog .error-message:not(:empty){margin-top:28px}
+#dialog.completion-dialog{max-width:480px;padding:36px;text-align:center}
+.completion-notice p{line-height:1.8;margin:24px 0 32px}
+.completion-check{display:inline-grid;place-items:center;width:72px;height:72px;border:2px solid #42e7c1;border-radius:50%;color:#72ffdb;font-size:46px}
+.completion-notice button{min-width:180px;min-height:48px}
+.admin-logout{min-height:44px;padding:8px 20px;color:#e5fbff;border-color:#62b9cc;font-size:17px}
+.admin-logout[hidden]{display:none!important}
+.top-tools{gap:18px}
+@media(max-width:640px){
+ #dialog.verification-dialog,#dialog.completion-dialog{padding:30px 24px}
+ .recovery-flow .form-field{margin-bottom:28px}
+ .otp-recipient{font-size:16px;margin-bottom:28px}
+ .top-tools{gap:12px}.admin-logout{padding-inline:14px;font-size:15px}
+}

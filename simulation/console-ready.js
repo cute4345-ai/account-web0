@@ -39,7 +39,7 @@ if(ENTRY==='admin'||ENTRY==='topup'){
   if(!consoleTask)return `<h1>管理員補卡</h1><section class="panel"><p>請現場核對原持卡人證件。使用未登記的新卡，保留原帳號餘額與歷史。</p><form id="console-replacement-start">${field('console-user-id','原帳號userId','text','','pattern="[1-9][0-9]*"')}${field('console-fullname','原姓名')}${field('console-national-id','原身分證字號')}<button class="primary">核對後建立補卡任務</button></form></section>`;
   return `<h1>管理員補卡</h1><section class="panel"><p>後端已自動分派讀卡工作站，請核對機台顯示的用途與帳號，再插入未登記的新卡。</p><p>工作站：${esc(consoleTask.stationName||"後端指定讀卡站")}</p><p>目標userId：${esc(consoleTask.userId)}</p><p>到期：${esc(consoleTime(consoleTask.expiresAt))}</p>${consoleButton('更新讀卡狀態','poll-replace')}${consoleButton('取消本次補卡任務','cancel-replace')}<p>狀態：${esc(consoleTask.status)}</p>${consoleTask.cardReadToken?`<p>新卡號：${esc(consoleTask.cardNumber)}</p><form id="console-replacement-confirm">${field('console-fullname','再次核對原姓名')}${field('console-national-id','再次核對原身分證字號')}${field('console-replace-note','補卡原因')}<button class="primary" ${consoleBlocked?'disabled':''}>核對新卡後確認補卡</button></form>`:''}<p>結果不明時先核對管理員稽核與帳號資料，不連續補卡。</p></section>`;
  }
- async function consoleLoad(more=false){const revision=++consoleRevision;const kind=page==='admin-review'?'merchants':page==='admin-cancellations'?'cancellations':'users';const r=await consoleApi.query(kind,{query:consoleSearch,cursor:more?consoleCursor:undefined});if(revision!==consoleRevision)return;const items=Array.isArray(r?.items)?r.items:null;if(!items)throw Error('查詢對照器應回傳items陣列與nextCursor');consoleKind=kind;consoleRows=more?[...(consoleRows||[]),...items]:items;consoleCursor=r.nextCursor||null;if(kind==="users")consoleStats=r.statistics||null;consoleBlocked=false;}
+ async function consoleLoad(more=false){const revision=++consoleRevision,route=page,session=consoleApi.session;const kind=page==='admin-review'?'merchants':page==='admin-cancellations'?'cancellations':'users';const r=await consoleApi.query(kind,{query:consoleSearch,cursor:more?consoleCursor:undefined});if(revision!==consoleRevision||page!==route||consoleApi.session!==session)return;const items=Array.isArray(r?.items)?r.items:null;if(!items)throw Error('查詢對照器應回傳items陣列與nextCursor');consoleKind=kind;consoleRows=more?[...(consoleRows||[]),...items]:items;consoleCursor=r.nextCursor||null;if(kind==="users")consoleStats=r.statistics||null;consoleBlocked=false;}
  function consoleTopupRender(){const f=consoleFlow;let content='';
  if(['idle','ready'].includes(f.stage))content=`<h1>自助儲值</h1><p>免登入。點開始後，後端會自動安排讀卡工作站。</p>${consoleButton('開始，等候刷卡','read',true)}${consoleButton('確認上次儲值結果','recover')}`;
  else if(f.stage==='reading')content=`<h1>請刷卡</h1><p>指定工作站：${esc(f.session?.stationName||'後端分派中')}</p><p>請核對機台畫面後插卡；原卡已插著時請先取卡再插回。</p><span class="spinner"></span>${consoleButton('取消本次操作','cancel')}`;
@@ -80,7 +80,25 @@ async function consoleExtraSubmit(f){const val=id=>f.querySelector('#'+id).value
  return false;
 }
 const consoleBaseLoad=consoleLoad;
-consoleLoad=async function(more=false){const kind=consoleExtraKinds[page];if(!kind)return consoleBaseLoad(more);const r=await consoleApi.query(kind,{cursor:more?consoleCursor:undefined});consoleKind=kind;consoleRows=more?[...(consoleRows||[]),...r.items]:r.items;consoleCursor=r.nextCursor||null;};
+consoleLoad=async function(more=false){const kind=consoleExtraKinds[page];if(!kind)return consoleBaseLoad(more);const revision=++consoleRevision,route=page,session=consoleApi.session;const r=await consoleApi.query(kind,{cursor:more?consoleCursor:undefined});if(revision!==consoleRevision||page!==route||consoleApi.session!==session)return;if(!Array.isArray(r.items))throw Error('清單回應格式不符');consoleKind=kind;consoleRows=more?[...(consoleRows||[]),...r.items]:r.items;consoleCursor=r.nextCursor||null;};
+function consoleNavigate(route){
+ if(consoleBusy)return;
+ const allowed=new Set(['admin','admin-review','admin-cancellations','admin-cards','admin-replace','admin-stations','admin-transactions','admin-audit','admin-detail']);
+ if(!allowed.has(route))route='admin';
+ return consoleAction(async()=>{
+  page=route;history.replaceState(null,'','#'+route);menuOpen=false;consoleRows=null;consoleCursor=null;consoleKind='';consoleSearch='';consoleError='';consoleRevision++;
+  if(route!=='admin-detail')consoleDetail=null;
+  render();
+  if(route==='admin-detail'){if(consoleDetail?.userId)consoleDetail=await consoleApi.query('userDetail',{userId:consoleDetail.userId});}
+  else await consoleLoad();
+ });
+}
+window.addEventListener('hashchange',event=>{
+ if(ENTRY!=='admin'||consoleMode!=='api'||!consoleApi.session)return;
+ event.stopImmediatePropagation();const route=location.hash.slice(1)||'admin';
+ if(consoleBusy){history.replaceState(null,'','#'+page);return;}
+ consoleNavigate(route);
+},true);
 let consoleAutoTimer=null;
 function consoleAutoSchedule(){clearTimeout(consoleAutoTimer);if(consoleMode!=='api')return;
  if(ENTRY==='admin'&&consoleApi.session&&['admin','admin-review'].includes(page)){consoleAutoTimer=setTimeout(consoleRefreshDashboard,5000);return;}
@@ -106,6 +124,7 @@ async function consoleRefreshDashboard(){const route=page,session=consoleApi.ses
 const consoleOriginalVisual={adminPage,adminDetail,renderTopup};
 function consoleVisualUser(r){return {id:r.userId,name:r.fullName||'—',username:r.username||r.userId,bound:!!r.card,card:r.card,balance:Number(r.balanceMinor||0)/100,merchant:({PENDING:'pending',APPROVED:'approved',REJECTED:'rejected',SUSPENDED:'suspended'})[r.merchant?.status||r.merchantStatus]||'none',store:r.merchant?.merchantName||r.merchantName||'',phone:r.merchant?.phone||''};}
 function consoleAdminRender(){
+ const logout=document.querySelector('#admin-logout');if(logout){logout.hidden=!consoleApi.session;logout.disabled=consoleBusy;}
  if(!consoleApi.session){consoleReplacementWait=null;consoleTask=null;consoleRows=null;consoleDetail=null;consoleStats=null;app.innerHTML=`<main class="login-page" id="content"><div class="login-art"><img src="./assets/card-scene.svg" alt="懸浮晶片卡與青藍感應平台"></div><section class="auth-panel" aria-labelledby="page-title"><h1 id="page-title">管理員登入</h1><form id="console-login">${field('console-username','帳號','text','','autocomplete="username"')}${field('console-password','密碼','password','','autocomplete="current-password"').replace('<input ',consoleLoginInvalid?'<input aria-invalid="true" aria-describedby="console-login-error" ':'<input ')}<button class="primary wide" ${consoleBusy?'disabled':''}>登入管理員端</button><p class="small">請使用後端授權的管理員帳號。</p></form>${consoleNotice()}</section></main>`;return;}
  mode='admin';shell();
  document.querySelector('#content').innerHTML='<div class="page">'+consoleAdminContent()+consoleNotice()+'</div>';if(window.WalletUX)consoleCounterValues=WalletUX.counters(document.querySelector('#content'),consoleCounterValues);
@@ -180,18 +199,18 @@ function consoleTopupRender(){const f=consoleFlow;
   const b=e.target.closest('[data-action]');const action=b?.dataset.action;
   if(action==='console-mode'){e.preventDefault();e.stopImmediatePropagation();consoleAction(async()=>{if(consoleFlow.pending||consoleFlow.busy||consoleFlow.session||consoleFlow.saved||consoleTask)throw Error('請先完成目前交易或補卡任務，不能切換模式');if(consoleApi.session)await consoleApi.logout();clearTransaction();consoleRevision++;consoleRows=null;consoleStats=null,consoleReplacementWait=null;consoleError='';consoleMode=consoleMode==='api'?'demo':'api';try{localStorage.setItem('wallet-console-mode-'+ENTRY,consoleMode);}catch{}if(consoleMode==='api'&&ENTRY==='topup')await consoleFlow.recover();});return;}
   if(consoleMode!=='api')return;
-  const anchor=e.target.closest('a[href^="#"]');if(anchor&&!anchor.classList.contains('skip')&&!anchor.dataset.action){e.preventDefault();e.stopImmediatePropagation();if(consoleBusy)return;page=anchor.hash.slice(1);consoleDetail=null;consoleError='';consoleRevision++;render();return;}
-  if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(action==='console-open-page'){page=b.dataset.page;consoleRows=null;consoleDetail=null;consoleError='';render();return;}if(action==='console-settings'){consoleSettings();return;}if(action==='console-close'){closeDialog();dialog.innerHTML='';return;}if(action==='menu'){menuOpen=!menuOpen;render();return;}if(['approve','reject'].includes(action)){try{consoleReviewDialog(action==='approve'?'APPROVED':'REJECTED');}catch(e){consoleError=e.message;render();}return;}
+  const anchor=e.target.closest('a[href^="#"]');if(anchor&&!anchor.classList.contains('skip')&&!anchor.dataset.action){e.preventDefault();e.stopImmediatePropagation();if(ENTRY==='admin')consoleNavigate(anchor.hash.slice(1));return;}
+  if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(action==='console-open-page'){consoleNavigate(b.dataset.page);return;}if(action==='console-settings'){consoleSettings();return;}if(action==='console-close'){closeDialog();dialog.innerHTML='';return;}if(action==='menu'){menuOpen=!menuOpen;render();return;}if(['approve','reject'].includes(action)){try{consoleReviewDialog(action==='approve'?'APPROVED':'REJECTED');}catch(e){consoleError=e.message;render();}return;}
   if(action==='motion'){paused=false;document.body.classList.remove('motion-paused');return;}if(action==='console-cancel-read'){consoleFlow.cancelRead().catch(e=>{consoleError=e.message;}).finally(()=>render());return;}
   consoleAction(async()=>{
    if(action==='console-show-token'){const input=dialog.querySelector('#console-one-time-token');if(input)input.type=input.type==='password'?'text':'password';}
    else if(action==='console-extra-refresh')await consoleLoad();
    else if(action==='console-stop-replacement-wait')consoleReplacementWait=null;
    else if(action==='console-cancel-replace'){if(consoleTask){await consoleApi.request('/card-reads/'+consoleTask.requestId+'/cancel',{method:'POST',body:{}});consoleTask=null;consoleBlocked=false;}}
-   else if(action==='console-logout'){if(consoleTask&&!consoleBlocked&&['WAITING','READY'].includes(consoleTask.status))await consoleApi.request('/card-reads/'+consoleTask.requestId+'/cancel',{method:'POST',body:{}});await consoleApi.logout();consoleTask=null;consoleRows=null;consoleDetail=null;consoleStats=null,consoleReplacementWait=null;}
+   else if(action==='console-logout'){if(consoleTask&&!consoleBlocked&&['WAITING','READY'].includes(consoleTask.status))await consoleApi.request('/card-reads/'+consoleTask.requestId+'/cancel',{method:'POST',body:{}});await consoleApi.logout();consoleRevision++;consoleTask=null;consoleRows=null;consoleDetail=null;consoleCursor=null;consoleStats=null;consoleReplacementWait=null;consoleCounterValues=[];closeDialog();}
    else if(action==='console-more')await consoleLoad(true);
    else if(action==='console-detail'){consoleDetail=await consoleApi.query('userDetail',{userId:b.dataset.id});page='admin-detail';}
-   else if(action==='console-back'){page='admin';consoleDetail=null;}
+   else if(action==='console-back'){page='admin';history.replaceState(null,'','#admin');consoleDetail=null;await consoleLoad();}
    else if(action==='console-poll-replace'){const r=await consoleApi.pollReplacement(consoleTask.requestId);if(r.requestId!==consoleTask.requestId||r.purpose!=='REPLACE')throw Error('回報任務不符');consoleTask={...consoleTask,...r};}
    else if(action==='console-read')await consoleFlow.open();
    else if(action==='console-balance')await consoleFlow.balance();
