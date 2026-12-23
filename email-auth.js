@@ -6,7 +6,7 @@ function liveEmailChallenge(data){
  return {...data,expiresAt:Date.now()+data.expiresInSeconds*1000,resendAt:Date.now()+data.resendAfterSeconds*1000};
 }
 function liveEmailCooldown(challenge){const seconds=Math.ceil(((challenge?.resendAt||0)-Date.now())/1000);if(seconds>0)throw Error('請等待 '+seconds+' 秒後再申請驗證碼。');}
-function liveEmailCodeField(){return field('email-code','六位數驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code"');}
+function liveEmailCodeField(){return field('email-code','請輸入驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code"');}
 function liveEmailMask(address){
  const text=String(address||''),at=text.lastIndexOf('@');if(at<1)return '***';
  const local=text.slice(0,at),domain=text.slice(at+1);return local.slice(0,Math.min(2,Math.max(1,local.length-1)))+'***'+(local.length>3?local.slice(-1):'')+'@'+domain;
@@ -54,7 +54,7 @@ function liveEmailRegistrationContent(){
 function liveEmailRegistrationDialog(resend=false){
  const flow=emailRegistrationFlow;if(!flow||flow.stage==='success')return;
  const passwordForm=flow.stage==='reauth'||resend||!flow.challenge;
- const content=passwordForm?`<p>請確認網站密碼以繼續驗證。</p><form id="${flow.stage==='reauth'?'registration-reauth-form':'registration-resend-form'}">${field('registration-password','網站密碼','password','','maxlength="128" autocomplete="current-password"')}<button class="primary">${flow.stage==='reauth'?'繼續驗證':'重新寄送驗證碼'}</button></form>`:`<div class="otp-area"><p class="otp-recipient">驗證碼寄送信箱：<strong>${esc(liveEmailMask(flow.email))}</strong></p><form id="registration-code-form">${field('registration-code','六位數驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code"')}${liveEmailTime(flow.challenge)}</form><div class="actions otp-expired-actions" hidden>${btn('重新寄送驗證碼','registration-resend')}</div>${flow.uncertain?`<div class="actions">${btn('查詢驗證結果','registration-status')}${btn('重新寄送驗證碼','registration-resend')}</div>`:''}</div>`;
+ const content=passwordForm?`<p>請確認網站密碼以繼續驗證。</p><form id="${flow.stage==='reauth'?'registration-reauth-form':'registration-resend-form'}">${field('registration-password','網站密碼','password','','maxlength="128" autocomplete="current-password"')}<button class="primary">${flow.stage==='reauth'?'繼續驗證':'重新寄送驗證碼'}</button></form>`:`<div class="otp-area"><p class="otp-recipient">驗證碼寄送信箱：<strong>${esc(liveEmailMask(flow.email))}</strong></p><form id="registration-code-form">${field('registration-code','請輸入驗證碼','text','','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code"')}${liveEmailTime(flow.challenge)}</form><div class="actions otp-expired-actions" hidden>${btn('重新寄送驗證碼','registration-resend')}</div>${flow.uncertain?`<div class="actions">${btn('查詢驗證結果','registration-status')}${btn('重新寄送驗證碼','registration-resend')}</div>`:''}</div>`;
  openDialog('驗證電子信箱',`${content}<p class="error-message" id="email-error" role="alert"></p><p id="registration-status" role="status"></p>`,{dark:true});dialog.classList.add('verification-dialog');liveEmailUpdateCountdown();
 }
 async function liveEmailRegistrationDispose(){
@@ -89,7 +89,7 @@ async function liveEmailRegistrationResend(password){
 async function liveEmailVerifyRegistration(code){
  const flow=emailRegistrationFlow;if(!flow||flow.stage!=='verify'||!flow.challenge||flow.uncertain)return;
  if(flow.challenge.expiresAt<=Date.now())throw Error('驗證碼已過期，請重新寄送。');
- if(!/^\d{6}$/.test(code))throw Error('請輸入六位數驗證碼。');
+ if(!/^\d{6}$/.test(code))throw Error('請輸入有效的驗證碼。');
  const input=dialog.querySelector('#registration-code'),button=dialog.querySelector('#registration-code-form button');
  input.disabled=true;if(button)button.disabled=true;dialog.querySelector('#registration-status').textContent='正在驗證…';
  try{
